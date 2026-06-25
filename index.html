@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مركز العمليات · كريبتاوي</title>
+
+  <!-- Firebase v10 compat CDN -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+    :root {
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --panel-2: #eef1f5;
+      --line: #dde3ea;
+      --ink: #1b2430;
+      --muted: #5f6b7a;
+      --dim: #94a0ae;
+      --teal: #0a9d82;
+      --amber: #c47d10;
+      --red: #d8434f;
+      --blue: #2f6fed;
+      --radius: 14px;
+      --shadow: 0 1px 3px rgba(27,36,48,0.06), 0 4px 16px rgba(27,36,48,0.04);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'IBM Plex Sans Arabic', sans-serif;
+      direction: rtl;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      background-image: radial-gradient(circle at 85% -10%, rgba(10,157,130,0.06), transparent 45%);
+    }
+
+    #root { padding: 20px; }
+
+    .num { font-family: 'Space Grotesk', sans-serif; direction: ltr; unicode-bidi: isolate; }
+
+    /* Loading screen */
+    .loading-screen {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; min-height: 80vh; gap: 16px;
+    }
+    .spinner {
+      width: 36px; height: 36px; border: 3px solid var(--line);
+      border-top-color: var(--teal); border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-label { font-size: 14px; color: var(--muted); }
+
+    /* Sync dot */
+    .sync-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--teal); display: inline-block;
+      animation: blink 2.5s ease-in-out infinite; margin-inline-end: 6px;
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+    .head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 22px;
+      border-bottom: 1px solid var(--line); padding-bottom: 16px;
+    }
+    .head h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; }
+    .head h1 span { color: var(--teal); }
+
+    .date-nav { display: flex; align-items: center; gap: 10px; }
+    .nav-btn {
+      width: 34px; height: 34px; padding: 0; border-radius: 9px;
+      font-size: 20px; line-height: 1; display: grid; place-items: center;
+      font-family: 'Space Grotesk', sans-serif; color: var(--muted);
+    }
+    .nav-btn:hover:not(:disabled) { color: var(--teal); }
+    .date-display { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 180px; }
+    .date-text { font-size: 13px; color: var(--ink); font-weight: 500; }
+    .date-display.is-today .date-text { color: var(--teal); }
+    .today-badge { font-size: 10px; color: var(--teal); background: rgba(10,157,130,.10); border: 1px solid rgba(10,157,130,.28); padding: 1px 8px; border-radius: 99px; }
+    .today-jump { font-size: 11px; padding: 2px 9px; color: var(--amber); border-color: rgba(196,125,16,.3); background: rgba(196,125,16,.08); }
+    .today-jump:hover { color: var(--amber); border-color: var(--amber); background: rgba(196,125,16,.15); }
+
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+    .span4 { grid-column: span 4; }
+    .span6 { grid-column: span 6; }
+    .span12 { grid-column: span 12; }
+
+    .content-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 18px; }
+
+    .card-label {
+      font-size: 11px; font-weight: 600; letter-spacing: 1px;
+      color: var(--dim); text-transform: uppercase; margin-bottom: 14px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .tag { font-family: 'Space Grotesk', sans-serif; direction: ltr; font-size: 10px; padding: 2px 7px; border-radius: 5px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+
+    .counter-top { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; }
+    .counter-big { font-size: 46px; font-weight: 700; line-height: 1; color: var(--teal); }
+    .counter-big small { color: var(--dim); font-size: 24px; }
+    .counter-sub { font-size: 13px; color: var(--muted); padding-bottom: 6px; }
+    .counter-sub b { color: var(--ink); }
+    .progress-track { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #0fbd9c, var(--teal)); border-radius: 99px; transition: width .4s ease; }
+    .counter-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    button {
+      font-family: 'IBM Plex Sans Arabic', sans-serif; cursor: pointer;
+      border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+      padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 500; transition: all .15s ease;
+    }
+    button:hover { border-color: var(--teal); background: #e3efec; }
+    button:active { transform: translateY(1px); }
+    button.primary { background: var(--teal); border-color: var(--teal); color: #ffffff; }
+    button.primary:hover { background: #087a66; border-color: #087a66; }
+    button.ghost { background: transparent; }
+    button.ghost:hover { background: var(--panel-2); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    .okx-row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+    .okx-row:last-child { border-bottom: none; }
+    .okx-row .k { color: var(--muted); }
+    .okx-row .v { font-weight: 600; }
+    .pill { font-size: 11px; padding: 3px 9px; border-radius: 99px; font-weight: 600; }
+    .pill.warn { background: rgba(196,125,16,.10); color: var(--amber); border: 1px solid rgba(196,125,16,.3); }
+    .hint { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.6; }
+
+    .task { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+    .task:last-child { border-bottom: none; }
+    .checkbox { width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--line); flex-shrink: 0; display: grid; place-items: center; transition: all .15s; }
+    .task.done .checkbox { background: var(--teal); border-color: var(--teal); }
+    .task.done .checkbox::after { content: '✓'; color: #ffffff; font-size: 13px; font-weight: 700; }
+    .task .t-label { font-size: 14px; }
+    .task.done .t-label { color: var(--dim); text-decoration: line-through; }
+    .reset-tasks { margin-top: 12px; }
+
+    .zone { background: var(--panel-2); border: 1px dashed var(--line); border-radius: 10px; padding: 16px; min-height: 90px; }
+    .zone-empty { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; color: var(--dim); padding: 14px; font-size: 13px; line-height: 1.7; }
+    .zone-empty .emoji { font-size: 24px; }
+
+    .footer-note { margin-top: 20px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; color: var(--muted); line-height: 1.7; box-shadow: var(--shadow); }
+    .footer-note b { color: var(--teal); font-weight: 600; }
+
+    @media (max-width: 760px) { .span4, .span6, .span12 { grid-column: span 12; } }
+  </style>
+</head>
+<body>
+
+<div id="root">
+  <div class="loading-screen">
+    <div class="spinner"></div>
+    <div class="loading-label">جارٍ الاتصال بـ Firebase…</div>
+  </div>
+</div>
+
+<script>
+  var firebaseConfig = {
+    apiKey: "AIzaSyDqEyPxVT2S4ytG-8aZLhLGDtG_Jv7Y0vI",
+    authDomain: "cryptawy-dashboard.firebaseapp.com",
+    projectId: "cryptawy-dashboard",
+    storageBucket: "cryptawy-dashboard.firebasestorage.app",
+    messagingSenderId: "574266492633",
+    appId: "1:574266492633:web:2a21ba9145ee402eff60c8",
+    measurementId: "G-DMBX4B3F02"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  var db = firebase.firestore();
+
+  // Enable offline persistence so the dashboard works without internet
+  db.enablePersistence({ synchronizeTabs: true }).catch(function(err) {
+    // failed-precondition: multiple tabs open; unimplemented: browser doesn't support it
+    if (err.code !== 'failed-precondition' && err.code !== 'unimplemented') {
+      console.warn('Firestore persistence error:', err.code);
+    }
+  });
+</script>
+
+<script>
+(function () {
+  var TASKS = [
+    { id: 'btc',    label: 'تنزيل شارت البتكوين (كريبتاوي + TP)' },
+    { id: 'eth',    label: 'تنزيل شارت الإيثيريوم (كريبتاوي + TP)' },
+    { id: 'mcap',   label: 'تنزيل شارت الماركت كاب (كريبتاوي + TP)' },
+    { id: 'signal', label: 'فحص وجود فرصة توصية على TP' }
+  ];
+  var CONTENT_TASKS = [
+    { id: 'news_k1',   label: 'خبر كريبتاوي الأول' },
+    { id: 'news_k2',   label: 'خبر كريبتاوي الثاني' },
+    { id: 'news_tp',   label: 'خبر TP' },
+    { id: 'tweet_okx', label: 'تغريدة تسويق OKX' },
+    { id: 'tweet_bingx', label: 'تغريدة تسويق BingX' }
+  ];
+  var BINGX_TOTAL = 10;
+
+  var state = { bingxDone: 0, tasks: {}, content: {} };
+  var currentDate = todayStr();
+
+  // Track whether each listener has fired at least once
+  var ready = { bingx: false, day: false };
+  var unsubDay = null;
+
+  /* ── Helpers ── */
+
+  function todayStr() { return new Date().toISOString().slice(0, 10); }
+
+  function shiftDate(dateStr, days) {
+    var d = new Date(dateStr + 'T00:00:00');
+    d.setDate(d.getDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function formatArabic(dateStr) {
+    var d = new Date(dateStr + 'T00:00:00');
+    return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  /* ── Firestore write helpers ── */
+
+  function saveBingx() {
+    db.collection('dashboard').doc('bingx')
+      .set({ done: state.bingxDone })
+      .catch(function(e) { console.error('saveBingx:', e); });
+  }
+
+  function saveTasks() {
+    db.collection('dashboard').doc('day_' + currentDate)
+      .set({ tasks: state.tasks }, { merge: true })
+      .catch(function(e) { console.error('saveTasks:', e); });
+  }
+
+  function saveContent() {
+    db.collection('dashboard').doc('day_' + currentDate)
+      .set({ content: state.content }, { merge: true })
+      .catch(function(e) { console.error('saveContent:', e); });
+  }
+
+  /* ── Real-time listeners ── */
+
+  function setupBingxListener() {
+    db.collection('dashboard').doc('bingx')
+      .onSnapshot(function(doc) {
+        state.bingxDone = doc.exists ? (doc.data().done || 0) : 0;
+        ready.bingx = true;
+        if (ready.day) render();
+      }, function(err) {
+        console.error('BingX listener:', err);
+        ready.bingx = true;
+        if (ready.day) render();
+      });
+  }
+
+  function setupDayListener(dateStr) {
+    if (unsubDay) { unsubDay(); unsubDay = null; }
+
+    // Show empty state for the new date immediately (no stale data)
+    state.tasks = {};
+    state.content = {};
+    ready.day = false;
+
+    unsubDay = db.collection('dashboard').doc('day_' + dateStr)
+      .onSnapshot(function(doc) {
+        state.tasks = {};
+        state.content = {};
+        if (doc.exists) {
+          state.tasks   = doc.data().tasks   || {};
+          state.content = doc.data().content || {};
+        }
+        ready.day = true;
+        if (ready.bingx) render();
+      }, function(err) {
+        console.error('Day listener:', err);
+        ready.day = true;
+        if (ready.bingx) render();
+      });
+  }
+
+  /* ── Date navigation ── */
+
+  function goToDate(dateStr) {
+    currentDate = dateStr;
+    setupDayListener(dateStr);
+  }
+
+  /* ── Render ── */
+
+  function render() {
+    var pct        = Math.round((state.bingxDone / BINGX_TOTAL) * 100);
+    var remaining  = BINGX_TOTAL - state.bingxDone;
+    var doneCount  = TASKS.filter(function(t) { return state.tasks[t.id]; }).length;
+    var contentDone = CONTENT_TASKS.filter(function(t) { return state.content[t.id]; }).length;
+    var dateLabel  = formatArabic(currentDate);
+    var isToday    = currentDate === todayStr();
+    var isFuture   = currentDate >= todayStr();
+
+    var tasksHtml = TASKS.map(function(t) {
+      var cls = state.tasks[t.id] ? ' done' : '';
+      return '<div class="task' + cls + '" data-task="' + t.id + '"><div class="checkbox"></div><div class="t-label">' + t.label + '</div></div>';
+    }).join('');
+
+    var contentHtml = CONTENT_TASKS.map(function(t) {
+      var cls = state.content[t.id] ? ' done' : '';
+      return '<div class="task' + cls + '" data-content="' + t.id + '"><div class="checkbox"></div><div class="t-label">' + t.label + '</div></div>';
+    }).join('');
+
+    document.getElementById('root').innerHTML =
+
+      '<div class="head">' +
+        '<h1><span class="sync-dot" title="متصل بـ Firebase"></span>مركز العمليات · <span>كريبتاوي</span></h1>' +
+        '<div class="date-nav">' +
+          '<button class="nav-btn" id="day-prev" title="اليوم السابق">‹</button>' +
+          '<div class="date-display' + (isToday ? ' is-today' : '') + '">' +
+            '<span class="date-text">' + dateLabel + '</span>' +
+            (isToday
+              ? '<span class="today-badge">اليوم</span>'
+              : '<button class="today-jump" id="day-today">رجوع لليوم</button>') +
+          '</div>' +
+          '<button class="nav-btn" id="day-next" title="اليوم التالي"' + (isFuture ? ' disabled' : '') + '>›</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="grid">' +
+
+        '<div class="card span4">' +
+          '<div class="card-label">عقد BingX <span class="tag">tweets</span></div>' +
+          '<div class="counter-top">' +
+            '<div class="counter-big num">' + state.bingxDone + '<small>/' + BINGX_TOTAL + '</small></div>' +
+            '<div class="counter-sub">باقي <b>' + remaining + '</b> تغريدات</div>' +
+          '</div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+          '<div class="counter-actions">' +
+            '<button class="primary" id="bingx-plus"' + (state.bingxDone >= BINGX_TOTAL ? ' disabled' : '') + '>+ نفّذت تغريدة</button>' +
+            '<button class="ghost" id="bingx-minus"' + (state.bingxDone <= 0 ? ' disabled' : '') + '>تراجع</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card span4">' +
+          '<div class="card-label">عقد OKX <span class="tag">active</span></div>' +
+          '<div class="okx-row"><span class="k">القيمة</span><span class="v num">$2,000</span></div>' +
+          '<div class="okx-row"><span class="k">المضمون</span><span class="v">٣ أشهر</span></div>' +
+          '<div class="okx-row"><span class="k">مدة العقد</span><span class="v">سنة كاملة</span></div>' +
+          '<div class="okx-row"><span class="k">التقييم</span><span class="pill warn">بعد ٣ أشهر</span></div>' +
+          '<div class="hint">المطلوب: مسجّلين جدد + أحجام تداول عالية قبل موعد التقييم.</div>' +
+        '</div>' +
+
+        '<div class="card span4">' +
+          '<div class="card-label">مهام اليوم (تحليلك) <span class="tag">' + doneCount + '/' + TASKS.length + '</span></div>' +
+          tasksHtml +
+          '<button class="ghost reset-tasks" id="reset-tasks">تصفير اليوم</button>' +
+        '</div>' +
+
+        '<div class="card span12">' +
+          '<div class="card-label">مهام المحتوى (مني) <span class="tag">' + contentDone + '/' + CONTENT_TASKS.length + '</span></div>' +
+          '<div class="content-grid">' + contentHtml + '</div>' +
+          '<button class="ghost reset-tasks" id="reset-content">تصفير اليوم</button>' +
+        '</div>' +
+
+      '</div>' +
+
+      '<div class="footer-note"><b>كيف تشتغل اللوحة:</b> البيانات تُحفظ في Firebase وتتزامن لحظياً بين كل أجهزتك. تنقّل بين الأيام بالأسهم (‹ ›) وكل يوم يحفظ مهامه ومحتواه لحاله. عدّاد BingX رصيد تراكمي مستمر غير مرتبط باليوم.</div>';
+
+    wire();
+  }
+
+  /* ── Wire event listeners ── */
+
+  function wire() {
+    var prev = document.getElementById('day-prev');
+    if (prev) prev.onclick = function() { goToDate(shiftDate(currentDate, -1)); };
+
+    var next = document.getElementById('day-next');
+    if (next) next.onclick = function() { if (currentDate < todayStr()) goToDate(shiftDate(currentDate, 1)); };
+
+    var jump = document.getElementById('day-today');
+    if (jump) jump.onclick = function() { goToDate(todayStr()); };
+
+    var plus = document.getElementById('bingx-plus');
+    if (plus) plus.onclick = function() {
+      state.bingxDone = Math.min(BINGX_TOTAL, state.bingxDone + 1);
+      render();
+      saveBingx();
+    };
+
+    var minus = document.getElementById('bingx-minus');
+    if (minus) minus.onclick = function() {
+      state.bingxDone = Math.max(0, state.bingxDone - 1);
+      render();
+      saveBingx();
+    };
+
+    var reset = document.getElementById('reset-tasks');
+    if (reset) reset.onclick = function() { state.tasks = {}; render(); saveTasks(); };
+
+    var resetC = document.getElementById('reset-content');
+    if (resetC) resetC.onclick = function() { state.content = {}; render(); saveContent(); };
+
+    document.querySelectorAll('[data-task]').forEach(function(el) {
+      el.onclick = function() {
+        var id = el.getAttribute('data-task');
+        state.tasks[id] = !state.tasks[id];
+        render();
+        saveTasks();
+      };
+    });
+
+    document.querySelectorAll('[data-content]').forEach(function(el) {
+      el.onclick = function() {
+        var id = el.getAttribute('data-content');
+        state.content[id] = !state.content[id];
+        render();
+        saveContent();
+      };
+    });
+  }
+
+  /* ── Bootstrap ── */
+  setupBingxListener();
+  setupDayListener(currentDate);
+
+})();
+</script>
+
+</body>
+</html>
