@@ -5,10 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>مركز العمليات · كريبتاوي</title>
 
-  <!-- Firebase v10 compat CDN -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-
   <style>
     @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
@@ -39,9 +35,12 @@
       background-image: radial-gradient(circle at 85% -10%, rgba(10,157,130,0.06), transparent 45%);
     }
 
-    /* ── Lock screen ── */
-    #lock {
-      position: fixed; inset: 0; z-index: 100;
+    /* ── Lock screen / error screen (full-screen overlays) ── */
+    #lock, #error-screen {
+      position: fixed;
+      top: 0; right: 0; bottom: 0; left: 0; /* fallback for browsers without `inset` support */
+      inset: 0;
+      z-index: 100;
       display: flex; align-items: center; justify-content: center;
       background: var(--bg);
       background-image: radial-gradient(circle at 85% -10%, rgba(10,157,130,0.06), transparent 45%);
@@ -65,6 +64,10 @@
       color: #fff; font-size: 26px; font-weight: 700;
       font-family: 'IBM Plex Sans Arabic', sans-serif;
       box-shadow: 0 4px 16px rgba(10,157,130,0.30);
+    }
+    .lock-brand.error-icon {
+      background: linear-gradient(135deg, #e2555f 0%, var(--red) 100%);
+      box-shadow: 0 4px 16px rgba(216,67,79,0.30);
     }
     .lock-title {
       font-size: 20px; font-weight: 700; letter-spacing: -0.3px;
@@ -103,6 +106,16 @@
       40%, 80% { transform: translateX(8px); }
     }
     .lock-card.shake { animation: shake 0.35s ease; }
+
+    /* ── Error screen text ── */
+    .error-message {
+      font-size: 13px; color: var(--muted); line-height: 1.7;
+      margin-top: 8px; margin-bottom: 4px;
+    }
+    .error-detail {
+      font-size: 11px; color: var(--dim); margin-top: 14px;
+      line-height: 1.5; word-break: break-word;
+    }
 
     /* ── Logout button ── */
     .logout-btn {
@@ -250,87 +263,105 @@
   </div>
 </div>
 
-<!-- ── Firebase init ── -->
-<script>
-  var firebaseConfig = {
-    apiKey: "AIzaSyDqEyPxVT2S4ytG-8aZLhLGDtG_Jv7Y0vI",
-    authDomain: "cryptawy-dashboard.firebaseapp.com",
-    projectId: "cryptawy-dashboard",
-    storageBucket: "cryptawy-dashboard.firebasestorage.app",
-    messagingSenderId: "574266492633",
-    appId: "1:574266492633:web:2a21ba9145ee402eff60c8",
-    measurementId: "G-DMBX4B3F02"
-  };
-  firebase.initializeApp(firebaseConfig);
-  var db = firebase.firestore();
-  db.enablePersistence({ synchronizeTabs: true }).catch(function(err) {
-    if (err.code !== 'failed-precondition' && err.code !== 'unimplemented') {
-      console.warn('Firestore persistence:', err.code);
-    }
-  });
-</script>
+<!-- ── Error screen (hidden unless something fails) ── -->
+<div id="error-screen" style="display:none">
+  <div class="lock-card">
+    <div class="lock-brand error-icon">!</div>
+    <h2 class="lock-title" id="error-title">تعذر الاتصال</h2>
+    <p class="error-message" id="error-message">حدث خطأ غير متوقع.</p>
+    <button id="retry-btn" class="primary lock-submit">إعادة المحاولة</button>
+    <p class="error-detail" id="error-detail"></p>
+  </div>
+</div>
 
-<!-- ── Auth ── -->
+<!-- ── Early globals: must exist before the Firebase CDN scripts, so their
+       onerror handlers (fired if the CDN is slow/blocked/unreachable) can
+       flag the failure instead of leaving the page silently stuck ── -->
 <script>
-  var AUTH_KEY  = 'cryptawy_auth';
-  var PASSWORD  = '1998';
-  var appStarted = false;
-  var unsubBingx = null;
-  var unsubDay   = null;
+  window.__cw = { fbScriptError: false, fbReady: false, fbErrorDetail: '', firstRenderDone: false };
 
-  function showLock() {
-    document.getElementById('lock').style.display = 'flex';
+  function __cwFirebaseScriptError() {
+    window.__cw.fbScriptError = true;
+  }
+
+  function showErrorScreen(type, detail) {
+    var MESSAGES = {
+      offline:  { title: 'لا يوجد اتصال بالإنترنت',      body: 'الجهاز غير متصل بالإنترنت حالياً. تحقق من اتصال الواي فاي أو بيانات الجوال، ثم حاول مرة أخرى.' },
+      sdk:      { title: 'تعذر تحميل مكتبات الموقع',      body: 'لم يتمكن المتصفح من تحميل بعض الملفات المطلوبة (Firebase). قد يكون السبب بطء الإنترنت أو حظر بعض الموارد. جرّب شبكة إنترنت أخرى، أو حدّث المتصفح لأحدث إصدار، أو جرّب متصفحاً آخر مثل Chrome أو Safari.' },
+      timeout:  { title: 'الاتصال يستغرق وقتاً طويلاً',    body: 'تعذّر الاتصال بالخادم خلال المدة المتوقعة. تحقق من قوة اتصال الإنترنت ثم أعد المحاولة.' },
+      unknown:  { title: 'حدث خطأ غير متوقع',             body: 'حدث خطأ أثناء تحميل الصفحة. حاول تحديث الصفحة، وإذا استمرت المشكلة جرّب متصفحاً آخر.' }
+    };
+    var m = MESSAGES[type] || MESSAGES.unknown;
+    document.getElementById('error-title').textContent = m.title;
+    document.getElementById('error-message').textContent = m.body;
+    document.getElementById('error-detail').textContent = detail ? ('تفاصيل تقنية: ' + detail) : '';
+
+    var screen = document.getElementById('error-screen');
+    screen.setAttribute('data-reason', type);
+    screen.style.display = 'flex';
+    document.getElementById('lock').style.display = 'none';
     document.getElementById('root').style.display = 'none';
   }
 
-  function showApp() {
-    document.getElementById('lock').style.display = 'none';
-    document.getElementById('root').style.display = '';
-    if (!appStarted) { appStarted = true; initApp(); }
-  }
-
-  function doLogout() {
-    localStorage.removeItem(AUTH_KEY);
-    if (unsubBingx)  { unsubBingx();  unsubBingx  = null; }
-    if (unsubDay)    { unsubDay();    unsubDay    = null; }
-    appStarted = false;
-    document.getElementById('root').innerHTML =
-      '<div class="loading-screen"><div class="spinner"></div>' +
-      '<div class="loading-label">جارٍ الاتصال بـ Firebase…</div></div>';
-    document.getElementById('pwd-input').value = '';
-    document.getElementById('pwd-error').style.display = 'none';
-    showLock();
-    setTimeout(function() { document.getElementById('pwd-input').focus(); }, 100);
-  }
-
-  function tryUnlock() {
-    var input = document.getElementById('pwd-input');
-    var error = document.getElementById('pwd-error');
-    if (input.value === PASSWORD) {
-      localStorage.setItem(AUTH_KEY, '1');
-      error.style.display = 'none';
-      showApp();
-    } else {
-      error.style.display = 'block';
-      input.value = '';
-      input.focus();
-      var card = document.querySelector('.lock-card');
-      card.classList.remove('shake');
-      void card.offsetWidth; // reflow to restart animation
-      card.classList.add('shake');
-    }
-  }
-
-  document.getElementById('unlock-btn').addEventListener('click', tryUnlock);
-  document.getElementById('pwd-input').addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') tryUnlock();
+  document.addEventListener('DOMContentLoaded', function() {
+    var retryBtn = document.getElementById('retry-btn');
+    if (retryBtn) retryBtn.addEventListener('click', function() { location.reload(); });
   });
 
-  // Auto-unlock if already authenticated on this device
-  if (localStorage.getItem(AUTH_KEY) === '1') {
-    showApp();
-  } else {
-    setTimeout(function() { document.getElementById('pwd-input').focus(); }, 200);
+  // If connectivity returns after an "offline" error, retry automatically
+  window.addEventListener('online', function() {
+    var screen = document.getElementById('error-screen');
+    if (screen && screen.style.display !== 'none' && screen.getAttribute('data-reason') === 'offline') {
+      location.reload();
+    }
+  });
+
+  // Safety net for uncaught errors during the initial connect/load phase only
+  // (never fires after the app has rendered once, to avoid false alarms from
+  // unrelated runtime errors or browser extensions once the app is working).
+  window.addEventListener('error', function(e) {
+    if (window.__cw.firstRenderDone) return;
+    var msg = e && e.message;
+    if (!msg || msg === 'Script error.') return; // no useful info (often cross-origin noise)
+    showErrorScreen('unknown', msg);
+  });
+</script>
+
+<!-- ── Firebase v10 compat CDN ──
+     Placed after the lock-screen markup (not in <head>) so the page paints
+     immediately even on a slow connection, instead of staying blank while
+     these scripts load. onerror flags a failed/blocked CDN load. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js" onerror="__cwFirebaseScriptError()"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js" onerror="__cwFirebaseScriptError()"></script>
+
+<!-- ── Firebase init ── -->
+<script>
+  var db = null;
+  try {
+    if (window.__cw.fbScriptError || typeof firebase === 'undefined') {
+      throw new Error('Firebase SDK failed to load from CDN');
+    }
+    var firebaseConfig = {
+      apiKey: "AIzaSyDqEyPxVT2S4ytG-8aZLhLGDtG_Jv7Y0vI",
+      authDomain: "cryptawy-dashboard.firebaseapp.com",
+      projectId: "cryptawy-dashboard",
+      storageBucket: "cryptawy-dashboard.firebasestorage.app",
+      messagingSenderId: "574266492633",
+      appId: "1:574266492633:web:2a21ba9145ee402eff60c8",
+      measurementId: "G-DMBX4B3F02"
+    };
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    db.enablePersistence({ synchronizeTabs: true }).catch(function(err) {
+      if (err.code !== 'failed-precondition' && err.code !== 'unimplemented') {
+        console.warn('Firestore persistence:', err.code);
+      }
+    });
+    window.__cw.fbReady = true;
+  } catch (e) {
+    console.error('Firebase init failed:', e);
+    window.__cw.fbScriptError = true;
+    window.__cw.fbErrorDetail = (e && e.message) || String(e);
   }
 </script>
 
@@ -368,7 +399,11 @@ function initApp() {
 
   function formatArabic(dateStr) {
     var d = new Date(dateStr + 'T00:00:00');
-    return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    try {
+      return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    } catch (e) {
+      return dateStr; // fallback if the browser lacks full Intl locale data
+    }
   }
 
   /* ── Firestore writes ── */
@@ -439,6 +474,8 @@ function initApp() {
   /* ── Render ── */
 
   function render() {
+    window.__cw.firstRenderDone = true;
+
     var pct         = Math.round((state.bingxDone / BINGX_TOTAL) * 100);
     var remaining   = BINGX_TOTAL - state.bingxDone;
     var doneCount   = TASKS.filter(function(t) { return state.tasks[t.id]; }).length;
@@ -552,7 +589,9 @@ function initApp() {
     var logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) logoutBtn.onclick = doLogout;
 
-    document.querySelectorAll('[data-task]').forEach(function(el) {
+    // Array.prototype.forEach.call instead of NodeList.forEach:
+    // NodeList.forEach isn't supported on some older mobile/WebView browsers.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-task]'), function(el) {
       el.onclick = function() {
         var id = el.getAttribute('data-task');
         state.tasks[id] = !state.tasks[id];
@@ -560,7 +599,7 @@ function initApp() {
       };
     });
 
-    document.querySelectorAll('[data-content]').forEach(function(el) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-content]'), function(el) {
       el.onclick = function() {
         var id = el.getAttribute('data-content');
         state.content[id] = !state.content[id];
@@ -573,6 +612,87 @@ function initApp() {
   setupBingxListener();
   setupDayListener(currentDate);
 }
+</script>
+
+<!-- ── Auth ── -->
+<script>
+  var AUTH_KEY  = 'cryptawy_auth';
+  var PASSWORD  = '1998';
+  var appStarted = false;
+  var unsubBingx = null;
+  var unsubDay   = null;
+
+  // localStorage can throw in Safari private browsing / disabled cookies
+  function safeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function safeSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+  function safeRemove(key) { try { localStorage.removeItem(key); } catch (e) {} }
+
+  function showLock() {
+    document.getElementById('lock').style.display = 'flex';
+    document.getElementById('root').style.display = 'none';
+  }
+
+  function waitForFirebaseThenStart(startTime) {
+    startTime = startTime || Date.now();
+    if (window.__cw.fbReady) {
+      if (!appStarted) { appStarted = true; initApp(); }
+      return;
+    }
+    if (navigator.onLine === false) { showErrorScreen('offline'); return; }
+    if (window.__cw.fbScriptError) { showErrorScreen('sdk', window.__cw.fbErrorDetail); return; }
+    if (Date.now() - startTime > 15000) { showErrorScreen('timeout'); return; }
+    setTimeout(function() { waitForFirebaseThenStart(startTime); }, 300);
+  }
+
+  function showApp() {
+    document.getElementById('lock').style.display = 'none';
+    document.getElementById('root').style.display = '';
+    waitForFirebaseThenStart();
+  }
+
+  function doLogout() {
+    safeRemove(AUTH_KEY);
+    if (unsubBingx)  { unsubBingx();  unsubBingx  = null; }
+    if (unsubDay)    { unsubDay();    unsubDay    = null; }
+    appStarted = false;
+    document.getElementById('root').innerHTML =
+      '<div class="loading-screen"><div class="spinner"></div>' +
+      '<div class="loading-label">جارٍ الاتصال بـ Firebase…</div></div>';
+    document.getElementById('pwd-input').value = '';
+    document.getElementById('pwd-error').style.display = 'none';
+    showLock();
+    setTimeout(function() { document.getElementById('pwd-input').focus(); }, 100);
+  }
+
+  function tryUnlock() {
+    var input = document.getElementById('pwd-input');
+    var error = document.getElementById('pwd-error');
+    if (input.value === PASSWORD) {
+      safeSet(AUTH_KEY, '1');
+      error.style.display = 'none';
+      showApp();
+    } else {
+      error.style.display = 'block';
+      input.value = '';
+      input.focus();
+      var card = document.querySelector('.lock-card');
+      card.classList.remove('shake');
+      void card.offsetWidth; // reflow to restart animation
+      card.classList.add('shake');
+    }
+  }
+
+  document.getElementById('unlock-btn').addEventListener('click', tryUnlock);
+  document.getElementById('pwd-input').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') tryUnlock();
+  });
+
+  // Auto-unlock if already authenticated on this device
+  if (safeGet(AUTH_KEY) === '1') {
+    showApp();
+  } else {
+    setTimeout(function() { document.getElementById('pwd-input').focus(); }, 200);
+  }
 </script>
 
 </body>
